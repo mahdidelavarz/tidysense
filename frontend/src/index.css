@@ -1357,7 +1357,7 @@ select:not(:disabled),
     --hero-band: 9.375rem;
     height: calc(18.75rem + env(safe-area-inset-top));
     margin-top: -1rem;
-    background: linear-gradient(160deg, #3e5f6b 0%, #6f93a0 45%, #b9cfd4 100%);
+    background: linear-gradient(160deg, #315777 0%, #6897b4 47%, #608a3c 100%);
     /* --hero-p (0 open, 1 folded) follows the scroll position; see PhotoHero. */
     top: calc(var(--hero-p, 0) * (var(--hero-band) - 18.75rem - env(safe-area-inset-top)));
   }
@@ -1367,6 +1367,10 @@ select:not(:disabled),
       margin-top: 0;
       top: calc((1 - var(--hero-p, 0)) * 0.75rem + var(--hero-p, 0) * (var(--hero-band) - 18.75rem));
     }
+  }
+
+  [data-theme="dark"] .hero {
+    background: linear-gradient(160deg, #25264f 0%, #76518d 47%, #17264b 100%);
   }
 
   .hero-photo {
