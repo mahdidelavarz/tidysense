@@ -1,3 +1,4 @@
+import logo from '../../../shared/assets/tidysense-logo.webp'
 import { Link } from '@tanstack/react-router'
 import { Activity } from '../../../shared/ui/icons'
 import { useUiStore } from '../../../shared/lib/ui-store'
@@ -21,7 +22,7 @@ export function Rail() {
   return (
     <nav className="rail" aria-label="ناوبری اصلی">
       <Link className="rail-brand" to="/today" aria-label="تایدی‌سنس">
-        <span aria-hidden="true">ت</span>
+        <img src={logo} alt="" width={40} height={40} className="size-10 object-contain" />
       </Link>
       <span className="rail-rule" aria-hidden="true" />
       {places.map(place => {

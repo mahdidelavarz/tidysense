@@ -1,3 +1,4 @@
+import logo from '../../../shared/assets/tidysense-logo.webp'
 import { Link, useNavigate } from '@tanstack/react-router'
 import photo from '../../../shared/assets/night.jpg'
 import { FolderKanban, ShieldCheck, Sun, Target } from '../../../shared/ui/icons'
@@ -100,7 +101,7 @@ export function LoginView() {
         <div className="login-veil" aria-hidden="true" />
         <div className="login-intro">
           <span className="flex items-center gap-2.5">
-            <span className="login-mark" aria-hidden="true">T</span>
+            <img src={logo} alt="" width={44} height={44} className="size-11 shrink-0 object-contain" />
             <span className="text-xl font-extrabold">TidySense</span>
           </span>
           <p className="mt-1.5 font-display text-[1.6875rem] font-bold leading-[1.55] lg:text-[2.25rem]">برنامه‌ای که با زندگی واقعی شما کنار می‌آید.</p>
