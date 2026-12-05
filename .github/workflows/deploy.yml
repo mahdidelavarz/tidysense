@@ -1,0 +1,107 @@
+name: CI and Deploy to Production
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  frontend:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-test-only
+          POSTGRES_DB: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TIDYSENSE_TEST_POSTGRES: Host=localhost;Port=5432;Database=postgres;Username=postgres;Password=ci-test-only
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet test backend.Tests/TidySense.Backend.Tests.csproj --configuration Release -p:OpenApiGenerateDocuments=false
+
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    needs: [frontend, backend]
+    runs-on: ubuntu-latest
+    concurrency:
+      group: tidysense-production
+      cancel-in-progress: false
+    steps:
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.2.2
+        env:
+          DEPLOY_PATH: ${{ vars.DEPLOY_PATH || 'projects/tidysense' }}
+          RELEASE_SHA: ${{ github.sha }}
+        with:
+          host: ${{ secrets.SERVER_HOST }}
+          username: ${{ secrets.SERVER_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          fingerprint: ${{ secrets.SERVER_FINGERPRINT }}
+          port: ${{ vars.SERVER_PORT || '52222' }}
+          envs: DEPLOY_PATH,RELEASE_SHA
+          command_timeout: 30m
+          script: |
+            set -eu
+            case "$DEPLOY_PATH" in
+              /*) cd "$DEPLOY_PATH" ;;
+              *) cd "$HOME/$DEPLOY_PATH" ;;
+            esac
+            test -f deploy/.env
+            git fetch origin main
+            if [ "$(git rev-parse origin/main)" != "$RELEASE_SHA" ]; then
+              echo "Skipping superseded release."
+              exit 0
+            fi
+            old_sha=$(git rev-parse HEAD)
+            git merge --ff-only "$RELEASE_SHA"
+            cd deploy
+            docker compose config --quiet
+            docker compose build
+            if ! git diff --quiet "$old_sha" "$RELEASE_SHA" -- ../backend/Migrations; then
+              docker compose run --rm backup once
+            fi
+            docker compose up -d --no-build
+            for attempt in $(seq 1 30); do
+              if curl --fail --silent --show-error --max-time 10 https://tidysense.ir/health/ready; then
+                echo
+                echo "Production readiness check passed."
+                exit 0
+              fi
+              sleep 5
+            done
+            echo "Production readiness check failed." >&2
+            docker compose ps
+            exit 1
