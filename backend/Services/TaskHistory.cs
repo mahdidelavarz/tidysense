@@ -30,7 +30,7 @@ internal static class TaskHistory
         var events = await db.DomainEvents.AsNoTracking()
             .Where(x => x.UserId == userId && x.AggregateType == "Task" &&
                 taskIds.Contains(x.AggregateId) && EventTypes.Contains(x.EventType))
-            .Select(x => new { x.EventId, x.AggregateId, x.EventType, x.OccurredAt, x.RecordedAt, x.PayloadJson, x.CausationId })
+            .Select(x => new { x.EventId, x.AggregateId, x.EventType, x.OccurredAt, x.PayloadJson, x.CausationId, x.ReconcileSessionId, x.AggregateVersion })
             .ToListAsync(cancellationToken);
         // A Carry taken back with «بازگردان» (027 §6) never happened as far as the evidence is concerned.
         var undone = events.Where(x => x.EventType == TaskEventTypes.TaskCarryUndone && x.CausationId != null)
@@ -39,8 +39,9 @@ internal static class TaskHistory
         return events.GroupBy(x => x.AggregateId).ToDictionary(group => group.Key, group =>
         {
             var carryCount = 0;
-            // Order of a Carry and a Keep is taken from when each was recorded.
-            DateTimeOffset? lastCarryRecorded = null, lastKeepRecorded = null, lastKeptAt = null;
+            // Aggregate versions order decisions even when commands share a timestamp.
+            long? lastCarryVersion = null, lastReviewVersion = null, lastKeepVersion = null;
+            DateTimeOffset? lastKeptAt = null;
             var rescheduled = false;
             foreach (var item in group)
             {
@@ -51,13 +52,19 @@ internal static class TaskHistory
                     case TaskEventTypes.TaskCarried:
                         if (root.GetProperty("wasDue").GetBoolean()) carryCount++;
                         if (root.GetProperty("scope").GetString() == TaskCarryScopes.Task) rescheduled = true;
-                        if (lastCarryRecorded is null || item.RecordedAt > lastCarryRecorded)
-                            lastCarryRecorded = item.RecordedAt;
+                        if (lastCarryVersion is null || item.AggregateVersion > lastCarryVersion)
+                            lastCarryVersion = item.AggregateVersion;
+                        // A reschedule made in Reconcile is itself a review decision.
+                        if (item.ReconcileSessionId is not null &&
+                            (lastReviewVersion is null || item.AggregateVersion > lastReviewVersion))
+                            lastReviewVersion = item.AggregateVersion;
                         break;
                     case TaskEventTypes.TaskReviewKept:
-                        if (lastKeepRecorded is null || item.RecordedAt > lastKeepRecorded)
+                        if (lastReviewVersion is null || item.AggregateVersion > lastReviewVersion)
+                            lastReviewVersion = item.AggregateVersion;
+                        if (lastKeepVersion is null || item.AggregateVersion > lastKeepVersion)
                         {
-                            lastKeepRecorded = item.RecordedAt;
+                            lastKeepVersion = item.AggregateVersion;
                             lastKeptAt = item.OccurredAt;
                         }
                         break;
@@ -68,7 +75,7 @@ internal static class TaskHistory
                 }
             }
             return new TaskSignals(carryCount, lastKeptAt,
-                lastKeepRecorded is not null && (lastCarryRecorded is null || lastKeepRecorded > lastCarryRecorded),
+                lastReviewVersion is not null && (lastCarryVersion is null || lastReviewVersion >= lastCarryVersion),
                 rescheduled);
         });
     }

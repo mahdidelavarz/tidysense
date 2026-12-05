@@ -608,6 +608,49 @@ public sealed class CaptureReconcileModuleTests(PostgresWebApplicationFactory fa
         Assert.All(facts, x => Assert.DoesNotContain(secret, x.ObservedMetrics));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Rescheduling_in_reconcile_acknowledges_repeated_carry_without_erasing_history(bool toToday)
+    {
+        PinLocal(Day.AddDays(-4));
+        var owner = await CreateSessionAsync();
+        using var client = Client(owner.Token);
+        var task = await CreateTaskAsync(client, "repeated-reconcile", plannedDate: Day.AddDays(-4));
+        PinLocal(Day.AddDays(-3));
+        var moved = await ReadAsync<TaskDto>(await CarryAsync(client, task.Id, task.Version,
+            Day.AddDays(-2), "repeat-first"));
+        PinLocal(Day.AddDays(-1));
+        moved = await ReadAsync<TaskDto>(await CarryAsync(client, task.Id, moved.Version,
+            Day, "repeat-second"));
+        PinLocal(Day.AddDays(1));
+        var session = await OpenSessionAsync(client, "repeat-open");
+        Assert.Contains(session.ExecutionGroups.SelectMany(Items), x => x.TaskId == task.Id);
+        if (toToday)
+        {
+            var after = await QuickAsync(client, session.Id, task.Id, "CARRY_TO_TODAY", moved.Version, "repeat-today");
+            Assert.DoesNotContain(after.ExecutionGroups.SelectMany(Items), x => x.TaskId == task.Id);
+            Assert.Equal(3, (await TaskAsync(client, task.Id)).CarryCount);
+            var undo = await UndoAsync(client, after.QuickActions.Single(x => x.TaskId == task.Id).Id, "repeat-undo");
+            Assert.Contains(undo.ExecutionGroups.SelectMany(Items), x => x.TaskId == task.Id);
+            Assert.Equal(2, (await TaskAsync(client, task.Id)).CarryCount);
+        }
+        else
+        {
+            var preview = await PreviewAsync(client, session.Id,
+                new { actionType = "REPLAN_TASKS", taskIds = new[] { task.Id }, plannedDate = Day.AddDays(3) });
+            Assert.True(preview.CanApply);
+            (await SendAsync(client, HttpMethod.Post, $"/api/v1/reconcile/confirmations/{preview.Id}/submit",
+                new { }, "repeat-replan")).EnsureSuccessStatusCode();
+            Assert.DoesNotContain((await GetSessionAsync(client, session.Id)).ExecutionGroups.SelectMany(Items),
+                x => x.TaskId == task.Id);
+            Assert.Equal(3, (await TaskAsync(client, task.Id)).CarryCount);
+            Assert.False((await OverviewAsync(client)).Eligible);
+            PinLocal(Day.AddDays(4));
+            Assert.True((await OverviewAsync(client)).Eligible);
+        }
+    }
+
     [Fact]
     public async Task One_tap_complete_and_carry_to_today_apply_at_once_and_undo_exactly()
     {
