@@ -1,3 +1,4 @@
+import logo from '../../../shared/assets/tidysense-logo.webp'
 import { useNavigate } from '@tanstack/react-router'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import photo from '../../../shared/assets/night.jpg'
@@ -62,7 +63,7 @@ export function WelcomeFlow() {
         <img className="absolute inset-0 size-full object-cover" style={{ objectPosition: '50% 40%' }} src={photo} alt="" />
         <div className="welcome-veil" aria-hidden="true" />
         <div className="relative flex flex-col items-center gap-2.5 pt-14 text-white">
-          <span className="welcome-mark" aria-hidden="true">ت</span>
+          <img src={logo} alt="" width={96} height={96} className="size-24 object-contain" />
           <h1 className="text-xl font-extrabold" style={{ textShadow: '0 2px 14px rgb(0 0 0 / 0.35)' }}>TidySense</h1>
         </div>
         <button className="welcome-start" type="button" onClick={() => setStep(1)}>
